@@ -1,0 +1,153 @@
+-- LocalScript dentro do ScreenGui "Admin"
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- Referências aos objetos da GUI
+local Admin        = script.Parent
+local Frame        = Admin:WaitForChild("Frame")
+local GiveUnitsBtn = Frame.Frame_2.ScrollingFrame:WaitForChild("GiveUnitsBtn")
+local FlyBtn       = Frame.Frame_2.ScrollingFrame:WaitForChild("FlyBtn")
+local UnitsFrame   = Frame:WaitForChild("UnitsFrame")
+local FlyFrame     = Frame:WaitForChild("FlyFrame")
+
+local UnitName     = UnitsFrame:WaitForChild("UnitName")
+local AumontText   = UnitsFrame:WaitForChild("AumontText")   -- quantidade
+local ExecuteButton= UnitsFrame:WaitForChild("ExecuteButton")
+
+local SpeedBox     = FlyFrame:WaitForChild("Speed")
+local FlyExecute   = FlyFrame:WaitForChild("FlyExecute")
+
+-- =====================================================
+-- 1) ABRIR / FECHAR FRAMES
+-- =====================================================
+GiveUnitsBtn.MouseButton1Click:Connect(function()
+    UnitsFrame.Visible = not UnitsFrame.Visible
+    if UnitsFrame.Visible then FlyFrame.Visible = false end
+end)
+
+FlyBtn.MouseButton1Click:Connect(function()
+    FlyFrame.Visible = not FlyFrame.Visible
+    if FlyFrame.Visible then UnitsFrame.Visible = false end
+end)
+
+-- =====================================================
+-- 2) GIVE UNITS
+--    (adapte o caminho do Inventory conforme seu jogo)
+-- =====================================================
+ExecuteButton.MouseButton1Click:Connect(function()
+    local unitName = UnitName.Text
+    local amount   = tonumber(AumontText.Text)
+
+    if unitName == "" or not amount then
+        warn("Preencha o nome da unidade e uma quantidade válida.")
+        return
+    end
+
+    -- 🔎 Aqui você adapta ao SEU sistema de inventário.
+    -- Exemplo genérico: procura um ModuleScript/RemoteEvent no jogo
+    -- que dê a unidade. Troque pelo seu caminho real.
+
+    local inventory = player:FindFirstChild("Inventory") -- se for na Player
+    -- OU: local inventory = player:WaitForChild("PlayerGui"):FindFirstChild("Inventory")
+
+    if not inventory then
+        warn("Inventory não encontrado. Ajuste o caminho.")
+        return
+    end
+
+    -- Se seu inventário tem um método/função para adicionar:
+    -- inventory:AddUnit(unitName, amount)
+
+    -- Se for via RemoteEvent:
+    -- game.ReplicatedStorage.GiveUnit:FireServer(unitName, amount)
+
+    -- Se for via Value/Folder simples:
+    local unit = inventory:FindFirstChild(unitName)
+    if unit then
+        unit.Value = (unit.Value or 0) + amount
+    else
+        local newUnit = Instance.new("IntValue")
+        newUnit.Name  = unitName
+        newUnit.Value = amount
+        newUnit.Parent = inventory
+    end
+
+    print(("Dado %dx %s ao inventário."):format(amount, unitName))
+end)
+
+-- =====================================================
+-- 3) FLY
+-- =====================================================
+local flying = false
+local flyConnection
+local bodyVelocity
+local bodyGyro
+local flySpeed = 50
+
+local function stopFly()
+    flying = false
+    if flyConnection then flyConnection:Disconnect() flyConnection = nil end
+    if bodyVelocity then bodyVelocity:Destroy() bodyVelocity = nil end
+    if bodyGyro then bodyGyro:Destroy() bodyGyro = nil end
+    local char = player.Character
+    if char and char:FindFirstChild("HumanoidRootPart") then
+        char.HumanoidRootPart.CanCollide = true
+    end
+end
+
+local function startFly(speed)
+    local char = player.Character or player.CharacterAdded:Wait()
+    local hrp  = char:WaitForChild("HumanoidRootPart")
+    local humanoid = char:WaitForChild("Humanoid")
+
+    flying = true
+    humanoid.PlatformStand = true
+
+    bodyVelocity = Instance.new("BodyVelocity")
+    bodyVelocity.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+    bodyVelocity.Velocity = Vector3.zero
+    bodyVelocity.Parent   = hrp
+
+    bodyGyro = Instance.new("BodyGyro")
+    bodyGyro.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
+    bodyGyro.P          = 1000
+    bodyGyro.Parent     = hrp
+
+    flyConnection = RunService.RenderStepped:Connect(function()
+        local cam = workspace.CurrentCamera
+        local move = Vector3.zero
+        if UserInputService:IsKeyDown(Enum.KeyCode.W) then move += cam.CFrame.LookVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.S) then move -= cam.CFrame.LookVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.A) then move -= cam.CFrame.RightVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.D) then move += cam.CFrame.RightVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then move += Vector3.new(0,1,0) end
+        if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then move -= Vector3.new(0,1,0) end
+
+        if move.Magnitude > 0 then
+            bodyVelocity.Velocity = move.Unit * speed
+        else
+            bodyVelocity.Velocity = Vector3.zero
+        end
+        bodyGyro.CFrame = cam.CFrame
+    end)
+end
+
+FlyExecute.MouseButton1Click:Connect(function()
+    if flying then
+        stopFly()
+        FlyExecute.Text = "Fly"
+    else
+        flySpeed = tonumber(SpeedBox.Text) or 50
+        startFly(flySpeed)
+        FlyExecute.Text = "Stop"
+    end
+end)
+
+-- Segurança: parar o voo ao morrer
+player.CharacterAdded:Connect(function()
+    if flying then stopFly() end
+end)
